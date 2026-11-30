@@ -522,7 +522,26 @@ function switchMes(ym){
    Los meses nuevos copian los gastos del último mes anterior que tenga datos
    (dic ← nov, ene ← dic…), sin importar desde qué mes navegues. */
 var GAS_BASE='2026-11',GAS_DESDE='2026-12';
-function gasKey(s){return String(s||'').trim().toLowerCase()}
+function gasKey(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'')}
+/* Busca en 'arr' el gasto que corresponde a 'nm': primero nombre igual (sin importar
+   mayúsculas, acentos, espacios o guiones); si no, uno que contenga al otro. */
+function gasFind(arr,nm,used){
+  var k=gasKey(nm),i=-1;if(!k)return -1;
+  arr.some(function(r,j){if(!used[j]&&gasKey(r[0])===k){i=j;return true}});
+  if(i<0&&k.length>=3)arr.some(function(r,j){var q=gasKey(r[0]);if(!used[j]&&q.length>=3&&(q.indexOf(k)>=0||k.indexOf(q)>=0)){i=j;return true}});
+  return i;
+}
+/* Al cambiar o quitar el logo de un gasto (desde nov 2026), se aplica también
+   al mismo gasto en los meses siguientes ya creados. */
+function gasLogoProp(nm,logo){
+  if(!S.mes||S.mes<GAS_BASE)return;
+  var by=S.byMes||{};
+  Object.keys(by).forEach(function(k){
+    if(k<=S.mes||!by[k])return;
+    var g=by[k].gas||[],i=gasFind(g,nm,{});
+    if(i>=0)g[i][3]=logo||'';
+  });
+}
 function gasClone(g){return (g||[]).map(function(r){var o=[r[0],0,false,r[3]||''];if(isTj(r))o.push({d:0});return o})}
 function gasPrevMes(ym){
   var by=S.byMes||{};
@@ -533,13 +552,13 @@ function gasPrevMes(ym){
    Conserva montos y "pagado" de los gastos que coinciden por nombre. Los gastos que
    no están en noviembre se quitan, salvo que tengan un monto cargado (van al final). */
 function gasNovMig(){
-  if(S.migGasNov)return;
+  if(S.migGasNov2)return;
   var by=S.byMes||{},base=by[GAS_BASE];
   if(!base||!(base.gas||[]).length)return;
   Object.keys(by).filter(function(k){return k>=GAS_DESDE&&by[k]}).forEach(function(k){
     var m=by[k],old=m.gas||[],used={};
     var neu=base.gas.map(function(b){
-      var i=-1;old.some(function(r,j){if(!used[j]&&gasKey(r[0])===gasKey(b[0])){i=j;return true}});
+      var i=gasFind(old,b[0],used);
       var o;
       if(i>=0){used[i]=1;var r=old[i];o=[b[0],+r[1]||0,!!r[2],b[3]||''];if(isTj(b))o.push({d:tjD(r)})}
       else{o=[b[0],0,false,b[3]||''];if(isTj(b))o.push({d:0})}
@@ -548,7 +567,7 @@ function gasNovMig(){
     old.forEach(function(r,j){if(!used[j]&&((+r[1]||0)||tjD(r)))neu.push(r)});
     m.gas=neu;
   });
-  S.migGasNov=1;
+  S.migGasNov2=1;delete S.migGasNov;
   if(S.mes>=GAS_DESDE&&by[S.mes])applyMes(S.mes);
 }
 migTj();ensureByMes();gasNovMig();gpdMig();iniMig();
@@ -721,7 +740,7 @@ function onBlur(e){
     else if(t.classList.contains('tjb')){var tb=S[k][i];tb[4]={d:0};TJOPEN.add(tb);build();save()}
     else if(t.classList.contains('tjx')){var tq=S[k][i];tq[1]=tjTot(tq);tq.length=4;TJOPEN.delete(tq);build();save()}
     else if(t.classList.contains('av')){pick=i;pickK=k;$('fileT').click()}
-    else if(t.classList.contains('lnk')){S[k][i][3]='';build();save()}
+    else if(t.classList.contains('lnk')){S[k][i][3]='';if(k==='gas')gasLogoProp(S[k][i][0],'');build();save()}
   });
 });
 $('addI').onclick=function(){S.ing.push(['Nuevo ingreso',0]);build();save();
@@ -973,7 +992,7 @@ $('fileT').addEventListener('change',function(e){
       cv.getContext('2d').drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,96,96);
       var u=cv.toDataURL('image/png'),a=arr[idx];
       if(a){
-        if(kk==='gas'||kk==='ing'){a[2]=!!a[2];a[3]=u;build()}
+        if(kk==='gas'||kk==='ing'){a[2]=!!a[2];a[3]=u;if(kk==='gas')gasLogoProp(a[0],u);build()}
         else if(kk==='aho'){a.img=u;buildA()}
         else{a.img=u;buildT()}
         save();
