@@ -502,7 +502,10 @@ function switchMes(ym){
   stashMes();
   if(!S.byMes)S.byMes={};
   // mes nuevo o vacío (p.ej. creado antes sin ítems) → copiar ítems del mes de origen
-  if(isBlankMes(S.byMes[ym]))S.byMes[ym]=cloneItemsFrom(prev);
+  if(isBlankMes(S.byMes[ym])){
+    S.byMes[ym]=cloneItemsFrom(prev);
+    if(ym>=GAS_DESDE){var gp=gasPrevMes(ym);if(gp)S.byMes[ym].gas=gasClone(gp)}
+  }
   applyMes(ym);
   if(typeof ED!=='undefined'){ED.ing=ED.gas=ED.cue=false}
   document.querySelectorAll('.edit[data-ed="ing"],.edit[data-ed="gas"],.edit[data-ed="cue"]').forEach(function(b){
@@ -515,7 +518,40 @@ function switchMes(ym){
   if($('gpd'))$('gpd').value=fmtn(gpdGet());
   save();
 }
-migTj();ensureByMes();gpdMig();iniMig();
+/* Gastos desde diciembre 2026: misma lista, orden y logos que noviembre 2026.
+   Los meses nuevos copian los gastos del último mes anterior que tenga datos
+   (dic ← nov, ene ← dic…), sin importar desde qué mes navegues. */
+var GAS_BASE='2026-11',GAS_DESDE='2026-12';
+function gasKey(s){return String(s||'').trim().toLowerCase()}
+function gasClone(g){return (g||[]).map(function(r){var o=[r[0],0,false,r[3]||''];if(isTj(r))o.push({d:0});return o})}
+function gasPrevMes(ym){
+  var by=S.byMes||{};
+  var ks=Object.keys(by).filter(function(k){return k<ym&&by[k]&&(by[k].gas||[]).length}).sort();
+  return ks.length?by[ks[ks.length-1]].gas:null;
+}
+/* Una sola vez: alinea los meses ya creados desde dic 2026 con la lista de nov 2026.
+   Conserva montos y "pagado" de los gastos que coinciden por nombre. Los gastos que
+   no están en noviembre se quitan, salvo que tengan un monto cargado (van al final). */
+function gasNovMig(){
+  if(S.migGasNov)return;
+  var by=S.byMes||{},base=by[GAS_BASE];
+  if(!base||!(base.gas||[]).length)return;
+  Object.keys(by).filter(function(k){return k>=GAS_DESDE&&by[k]}).forEach(function(k){
+    var m=by[k],old=m.gas||[],used={};
+    var neu=base.gas.map(function(b){
+      var i=-1;old.some(function(r,j){if(!used[j]&&gasKey(r[0])===gasKey(b[0])){i=j;return true}});
+      var o;
+      if(i>=0){used[i]=1;var r=old[i];o=[b[0],+r[1]||0,!!r[2],b[3]||''];if(isTj(b))o.push({d:tjD(r)})}
+      else{o=[b[0],0,false,b[3]||''];if(isTj(b))o.push({d:0})}
+      return o;
+    });
+    old.forEach(function(r,j){if(!used[j]&&((+r[1]||0)||tjD(r)))neu.push(r)});
+    m.gas=neu;
+  });
+  S.migGasNov=1;
+  if(S.mes>=GAS_DESDE&&by[S.mes])applyMes(S.mes);
+}
+migTj();ensureByMes();gasNovMig();gpdMig();iniMig();
 var ED={ing:false,gas:false,cue:false,aho:false};
 var GRIP='<button class="grip" aria-label="Arrastrar para mover" title="Arrastrar">⋮⋮</button>';
 var $=function(i){return document.getElementById(i)};
@@ -1266,7 +1302,7 @@ $('impOk').onclick=function(){
   S=pending;S.mig1=1;if(!S.mes)S.mes=def.mes;if(!S.ahorros)S.ahorros=[];
   if(!S.ops)S.ops=[];
   S.ahorros.forEach(function(c){if(!c.id)c.id=newId()});
-  migTj();ensureByMes();gpdMig();iniMig();
+  migTj();ensureByMes();gasNovMig();gpdMig();iniMig();
   clearPending();save();
   $('mes').value=S.mes;$('cot').value=fmtn(S.cot);$('gpd').value=fmtn(gpdGet());
   build();buildT();buildA();buildOps();bmsg('Datos importados.');
@@ -1430,7 +1466,7 @@ function aplicarRemoto(json) {
     window.S = d; S.mig1 = 1;
     if (!S.mes) S.mes = def.mes; if (!S.ahorros) S.ahorros = []; if (!S.ops) S.ops = [];
     S.ahorros.forEach(c => { if (!c.id) c.id = newId() });
-    migTj(); ensureByMes(); gpdMig(); iniMig();
+    migTj(); ensureByMes(); gasNovMig(); gpdMig(); iniMig();
     ls.set(KEY, JSON.stringify(S));
     el('mes').value = S.mes; el('cot').value = fmtn(S.cot); el('gpd').value = fmtn(gpdGet());
     build(); buildT(); buildA(); buildOps();
